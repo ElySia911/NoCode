@@ -1,0 +1,50 @@
+package com.oy.oyaicodemother.langgraph4j.node.concurrent;
+
+import com.oy.oyaicodemother.langgraph4j.model.ImageCollectionPlan;
+import com.oy.oyaicodemother.langgraph4j.model.ImageResource;
+import com.oy.oyaicodemother.langgraph4j.state.WorkflowContext;
+import com.oy.oyaicodemother.langgraph4j.tools.MermaidDiagramTool;
+import com.oy.oyaicodemother.util.SpringContextUtil;
+import lombok.extern.slf4j.Slf4j;
+import org.bsc.langgraph4j.action.AsyncNodeAction;
+import org.bsc.langgraph4j.prebuilt.MessagesState;
+
+import java.util.ArrayList;
+import java.util.List;
+
+import static org.bsc.langgraph4j.action.AsyncNodeAction.node_async;
+
+/**
+ * 架构图绘制节点
+ */
+@Slf4j
+public class DiagramCollectorNode {
+
+    public static AsyncNodeAction<MessagesState<String>> create() {
+        return node_async(state -> {
+            WorkflowContext context = WorkflowContext.getContext(state);
+            List<ImageResource> diagrams = new ArrayList<>();
+            try {
+                ImageCollectionPlan plan = context.getImageCollectionPlan();
+                if (plan != null && plan.getDiagramTasks() != null) {
+                    MermaidDiagramTool diagramTool = SpringContextUtil.getBean(MermaidDiagramTool.class);
+                    log.info("开始并发生成架构图，任务数: {}", plan.getDiagramTasks().size());
+                    // 遍历架构图任务列表，每次循环取出一个 DiagramTask 任务，每个任务都调用工具执行生成架构图任务，然后把返回的图片列表追加到diagrams列表里
+                    for (ImageCollectionPlan.DiagramTask task : plan.getDiagramTasks()) {
+                        List<ImageResource> images = diagramTool.generateMermaidDiagram(
+                                task.mermaidCode(), task.description());
+                        if (images != null) {
+                            diagrams.addAll(images);
+                        }
+                    }
+                    log.info("架构图生成完成，共生成 {} 张图片", diagrams.size());
+                }
+            } catch (Exception e) {
+                log.error("架构图生成失败: {}", e.getMessage(), e);
+            }
+            context.setDiagrams(diagrams);
+            context.setCurrentStep("架构图生成");
+            return WorkflowContext.saveContext(context);
+        });
+    }
+}
